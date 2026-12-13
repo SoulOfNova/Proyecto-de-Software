@@ -1,24 +1,37 @@
 <header class="top-bar">
   <div class="brand">
-    <h1>Coop Belén - Proyecto OCR</h1>
+    <span class="brand-mark" aria-hidden="true">CB</span>
+    <div>
+      <h1>Coop Belén - Proyecto OCR</h1>
+      <p class="brand-sub">Capacidad de libranza para pensionados, según la Ley 1527 de 2012</p>
+    </div>
   </div>
-  <div class="status">
-    <span>Estado API: Online</span>
+  <div class="status" title="El documento se lee en este navegador y no se envía a ningún servidor">
+    <span class="status-dot" aria-hidden="true"></span>
+    Procesamiento 100 % local
   </div>
 </header>
 
 <main class="main">
 
-  <section class="left-container">
+  <!-- ───────────── Carga del documento ───────────── -->
+  <section class="left-container" aria-label="Documento">
+    <h2 class="panel-title">Desprendible de pago</h2>
 
-    <label 
-      for="file" 
+    <label
+      for="file"
       class="drop-zone"
+      [class.has-file]="archivoSeleccionado"
       appDragDrop
       (fileDropped)="onFileDropped($event)">
-      
+
       @if (!archivoSeleccionado) {
+        <svg class="drop-icon" viewBox="0 0 24 24" width="40" height="40" aria-hidden="true">
+          <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"
+                fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
         <span class="drop-label">Adjunta o arrastra el documento (Imagen o PDF):</span>
+        <span class="drop-hint">PDF, PNG, JPG o JPEG</span>
       } @else {
         <div class="file-details">
           <span class="file-icon">📄</span>
@@ -27,24 +40,29 @@
         </div>
       }
 
-      <input 
-        type="file" 
-        id="file" 
-        name="file" 
-        accept="image/*, application/pdf"
+      <input
+        type="file"
+        id="file"
+        name="file"
+        accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
         (change)="onFileSelected($event)">
 
     </label>
 
-    <div class="progress">
+    <div class="progress" aria-live="polite">
       @if (uploadProgress !== null) {
-        <mat-progress-bar 
-          class="progress-bar" 
-          mode="determinate" 
+        <mat-progress-bar
+          class="progress-bar"
+          mode="determinate"
           [value]="uploadProgress">
         </mat-progress-bar>
+        <span class="progress-text">Leyendo documento… {{ uploadProgress }} %</span>
       }
     </div>
+
+    @if (errorMensaje) {
+      <div class="alerta alerta-error" role="alert">{{ errorMensaje }}</div>
+    }
 
     @if (archivoSeleccionado) {
       <button type="button" class="btn-quitar" (click)="quitarArchivo()">
@@ -54,76 +72,208 @@
 
   </section>
 
-  <section class="right-container">
-    <h2>Resultados</h2>
+  <!-- ───────────── Resultados ───────────── -->
+  <section class="right-container" aria-label="Resultados">
+    <div class="results-head">
+      <h2>Resultados</h2>
+      <div class="chips">
+        <span class="score-badge" [attr.data-nivel]="nivelConfianza">
+          <strong>Confianza de lectura:</strong>
+          {{ confianza > 0 ? confianza + '%' : '--%' }}
+        </span>
+        @if (tiempoProcesamiento !== null) {
+          <span class="score-badge" [attr.data-nivel]="tiempoProcesamiento < 5 ? 'ok' : 'medio'"
+                title="Meta del proyecto: menos de 5 segundos por documento">
+            <strong>Tiempo:</strong> {{ tiempoProcesamiento.toFixed(1) }} s
+          </span>
+        }
+      </div>
+    </div>
 
-    <nav class="tabs-nav">
-      <button 
-        type="button" 
-        class="tab-btn" 
+    <nav class="tabs-nav" role="tablist" aria-label="Vistas del resultado">
+      <button type="button" role="tab" class="tab-btn"
+        [class.active]="tabActiva === 'analisis'"
+        [attr.aria-selected]="tabActiva === 'analisis'"
+        (click)="tabActiva = 'analisis'">
+        Análisis
+      </button>
+
+      <button type="button" role="tab" class="tab-btn"
         [class.active]="tabActiva === 'texto'"
+        [attr.aria-selected]="tabActiva === 'texto'"
         (click)="tabActiva = 'texto'">
         Texto Plano
       </button>
 
-      <button 
-        type="button" 
-        class="tab-btn" 
+      <button type="button" role="tab" class="tab-btn"
         [class.active]="tabActiva === 'json'"
+        [attr.aria-selected]="tabActiva === 'json'"
         (click)="tabActiva = 'json'">
         Datos (JSON)
       </button>
     </nav>
 
     <article class="ocr-result">
-      <div class="score-badge">
-        <strong>Confianza de lectura:</strong> 
-        {{ confianza > 0 ? confianza + '%' : '--%' }}
-      </div>
 
+      @for (alerta of alertas; track $index) {
+        <div class="alerta" [class.alerta-error]="alerta.nivel === 'error'"
+             [class.alerta-aviso]="alerta.nivel === 'aviso'" role="alert">
+          {{ alerta.texto }}
+        </div>
+      }
+
+      <!-- ── Análisis de capacidad ── -->
+      @if (tabActiva === 'analisis') {
+        @if (datosJson; as datos) {
+
+          @if (!bloqueado) {
+
+            <div class="resultado-final" [class.negativa]="(datos.capacidadTotalConCompra ?? 0) < 0">
+              <span class="resultado-label">Capacidad final consolidada</span>
+              <span class="resultado-valor">{{ pesos(datos.capacidadTotalConCompra) }}</span>
+              <span class="resultado-detalle">
+                Capacidad base {{ pesos(datos.capacidadBaseLey1527) }}
+                + cuotas liberadas {{ pesos(datos.totalCuotasLiberadas) }}
+                ({{ comprasSeleccionadas }} de {{ datos.comprasCartera.length }} compras)
+              </span>
+              @if ((datos.capacidadBaseLey1527 ?? 0) < 0) {
+                <span class="resultado-nota">
+                  El pensionado ya supera el 50 % legal. Solo hay cupo si se compran
+                  carteras que cubran el excedente.
+                </span>
+              }
+            </div>
+
+            <dl class="metricas">
+              <div class="metrica">
+                <dt>Valor pensión</dt>
+                <dd>{{ pesos(datos.valorPension) }}</dd>
+              </div>
+              <div class="metrica">
+                <dt>Salud</dt>
+                <dd>{{ pesos(datos.salud) }}</dd>
+              </div>
+              <div class="metrica">
+                <dt>Total deducidos</dt>
+                <dd>{{ pesos(datos.totalDeducidos) }}</dd>
+              </div>
+              <div class="metrica">
+                <dt>Neto girado</dt>
+                <dd>{{ pesos(datos.netoGirado) }}</dd>
+              </div>
+            </dl>
+
+            @if (pasosLey; as pasos) {
+              <div class="tarjeta">
+                <h3>Capacidad base (Ley 1527)</h3>
+                <dl class="pasos">
+                  <div>
+                    <dt>Ingreso neto base (pensión − salud)</dt>
+                    <dd>{{ pesos(pasos.ingresoNetoBase) }}</dd>
+                  </div>
+                  <div>
+                    <dt>Capacidad máxima legal (50 %)</dt>
+                    <dd>{{ pesos(pasos.capacidadMaximaLegal) }}</dd>
+                  </div>
+                  <div>
+                    <dt>Descuentos actuales (deducidos − salud)</dt>
+                    <dd>− {{ pesos(pasos.descuentosLibranzaActuales) }}</dd>
+                  </div>
+                  <div class="paso-total">
+                    <dt>Capacidad base libre</dt>
+                    <dd>{{ pesos(pasos.capacidadBaseLibre) }}</dd>
+                  </div>
+                </dl>
+              </div>
+            }
+
+            <div class="tabla-compras">
+              <div class="tabla-head">
+                <h3>Desglose de Compra de Cartera</h3>
+                @if (datos.comprasCartera.length > 0) {
+                  <div class="acciones">
+                    <button type="button" class="btn-link" (click)="seleccionarTodas(true)">Comprar todas</button>
+                    <button type="button" class="btn-link" (click)="seleccionarTodas(false)">Ninguna</button>
+                  </div>
+                }
+              </div>
+              @if (datos.comprasCartera.length > 0) {
+                <p class="ayuda">
+                  Marca los préstamos que Coop Belén va a comprar. Solo esas cuotas se suman a la capacidad.
+                </p>
+              }
+
+              <table>
+                <thead>
+                  <tr>
+                    <th class="col-check">Comprar</th>
+                    <th>Entidad / Concepto</th>
+                    <th class="num">Cuota a Liberar</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of datos.comprasCartera; track item.id) {
+                    <tr [class.fila-off]="!item.seleccionada">
+                      <td class="col-check">
+                        <input
+                          type="checkbox"
+                          [id]="'compra-' + item.id"
+                          [checked]="item.seleccionada"
+                          [attr.aria-label]="'Comprar cartera de ' + item.entidad + ' por ' + pesos(item.valorCuota)"
+                          (change)="alternarCompra(item)">
+                      </td>
+                      <td><label [for]="'compra-' + item.id">{{ item.entidad }}</label></td>
+                      <td class="num">{{ pesos(item.valorCuota) }}</td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td colspan="3">No se detectaron préstamos para compra de cartera.</td>
+                    </tr>
+                  }
+
+                  @for (otro of datos.otrosDescuentos; track $index) {
+                    <tr class="fila-otro">
+                      <td class="col-check">—</td>
+                      <td>{{ otro.concepto }} <small>(no es préstamo, no se compra)</small></td>
+                      <td class="num">{{ pesos(otro.valor) }}</td>
+                    </tr>
+                  }
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th colspan="2">Total Cuotas Liberadas ({{ comprasSeleccionadas }} de {{ datos.comprasCartera.length }}):</th>
+                    <th class="num">{{ pesos(datos.totalCuotasLiberadas) }}</th>
+                  </tr>
+                  <tr class="highlight-row">
+                    <th colspan="2">Capacidad Final Consolidada:</th>
+                    <th class="num">{{ pesos(datos.capacidadTotalConCompra) }}</th>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          }
+
+        } @else {
+          <p class="vacio">
+            Carga un desprendible para ver aquí la capacidad de pago y elegir qué carteras comprar.
+          </p>
+        }
+      }
+
+      <!-- ── Texto plano ── -->
       @if (tabActiva === 'texto') {
         <pre class="extracted-text">{{ textoExtraido || 'Aquí se mostrará el texto extraído del archivo.' }}</pre>
       }
-      
-      @if (tabActiva === 'json' && datosJson) {
-      <div class="json-container">
-        <pre class="extracted-text">{{ datosJson | json }}</pre>
 
-        <div class="tabla-compras">
-          <h3>Desglose de Compra de Cartera</h3>
-          <table>
-            <thead>
-              <tr>
-                <th>Entidad / Concepto</th>
-                <th>Cuota a Liberar</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (item of datosJson.comprasCartera; track item.entidad) {
-                <tr>
-                  <td>{{ item.entidad }}</td>
-                  <td>${{ item.valorCuota | number }}</td>
-                </tr>
-              } @empty {
-                <tr>
-                  <td colspan="2">No se detectaron préstamos para compra de cartera.</td>
-                </tr>
-              }
-            </tbody>
-            <tfoot>
-              <tr>
-                <th>Total Cuotas Liberadas:</th>
-                <th>${{ datosJson.totalCuotasLiberadas | number }}</th>
-              </tr>
-              <tr class="highlight-row">
-                <th>Capacidad Final Consolidada:</th>
-                <th>${{ datosJson.capacidadTotalConCompra | number }}</th>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>
-    }
+      <!-- ── JSON ── -->
+      @if (tabActiva === 'json') {
+        @if (datosJson) {
+          <pre class="extracted-text">{{ datosJson | json }}</pre>
+        } @else {
+          <pre class="extracted-text">Aquí se mostrarán los datos estructurados del archivo.</pre>
+        }
+      }
+
     </article>
   </section>
 </main>
